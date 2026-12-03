@@ -1,0 +1,812 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,array,multirow}
+\usepackage[margin=1in]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\newcommand{\Cfull}{C_{\mathrm{full}}}
+\newcommand{\Dlit}{D^{\mathrm{lit}}}
+\newcommand{\Stab}{\operatorname{Stab}}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\pophi}{\operatorname{pop}_{\mathrm{hi}}}
+\newcommand{\poplo}{\operatorname{pop}_{\mathrm{lo}}}
+\newcommand{\ZZ}{\mathbb{Z}}
+\newcommand{\NN}{\mathbb{N}}
+\newcommand{\kglob}{k_{\mathrm{glob}}}
+\newcommand{\pos}{\mathrm{pos}}
+\newcommand{\E}{\mathrm{In}}
+
+\setlist{leftmargin=2em,itemsep=2pt,topsep=4pt}
+
+\title{\textbf{The Fourth Term of OEIS A366518}\\[2pt]
+\large Exact enumeration of the middle band of $B_9$}
+\author{Ming Ping}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+OEIS A366518 lists the independent-set counts of the middle-layer graphs of the
+$(2r+1)$-cube: $18$, $6{,}212$, $1{,}814{,}624{,}809{,}158$. The entry stops
+there. This paper supplies the fourth term,
+\[
+a(4) \;=\; \Cfull(9;4,5) \;=\; 186{,}390{,}830{,}632{,}381{,}935{,}006{,}864{,}239{,}000{,}595{,}725{,}903{,}984,
+\]
+the number of antichains of $B_9$ supported on ranks $4$ and $5$. The strict
+band, which requires both ranks, is
+$D(9;4,5) = 186{,}220{,}689{,}448{,}921{,}465{,}775{,}132{,}551{,}696{,}879{,}841{,}798{,}257$,
+or $65.024\%$ of the ninth Dedekind number. The term is produced by a
+shift-four matrix-trace identity over $82$ orbit levels and $86{,}060{,}528$
+symmetry-reduced slices, evaluated in exact integer arithmetic on GPUs. The
+arithmetic uses a binary64 path guarded below $2^{52}$, an overflow-free
+\texttt{uint64\_t} fallback, and a seven-modulus INT8 Tensor Core path that is
+$15.37\times$ faster than FP64 on an NVIDIA L4. A second complete run
+reproduces the value and leaves a hash-sealed $5.42$\,GB archive. The value is
+verified modulo $725{,}760$ by a full Burnside sum over $S_9\times\ZZ_2$, and
+$1{,}630{,}658$ archived slices plus $7{,}498$ samples are recomputed by an
+independent kernel. The result is computational, not formally verified: the
+reduction is not formalized, and the moment arithmetic of the unsampled slices
+in levels $0$--$62$, $66$ and $67$ is not independently replicated.
+\end{abstract}
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+% ============================================================================
+
+OEIS sequence A366518~\cite{OEIS366518} records the number of independent sets
+in the middle-layer graph of the $(2r+1)$-dimensional cube. Its three published
+terms are
+\[
+a(1)=18,\qquad a(2)=6{,}212,\qquad a(3)=1{,}814{,}624{,}809{,}158,
+\]
+and the entry carries the keywords \emph{bref} and \emph{more}: too short, and
+more terms are wanted. The first two terms are within reach of brute force; the
+third was obtained by an exact CPU solver. The fourth term is the first one that
+needs a dedicated computation, and the entry has never had it. This paper
+attacks that term.
+
+For odd $n=2r+1$, the two middle ranks induce the $(r+1)$-regular bipartite
+\emph{middle-layers graph} $M_r=B_n(r,r+1)$, whose independent sets are exactly
+the antichains supported on $\{r,r+1\}$. Thus $a(r)=\Cfull(2r+1;r,r+1)$ counts
+the band, empty family and single-rank families included. At $n=9$ the graph
+$M_4$ has $126+126$ vertices and is $5$-regular; the count is a $42$-digit
+integer, and the strict band occupies $65.024\%$ of the ninth Dedekind number
+\[
+D(9)=286{,}386{,}577{,}668{,}298{,}411{,}128{,}469{,}151{,}667{,}598{,}498{,}812{,}366 .
+\]
+The two independent 2023 computations of $D(9)$, by J\"akel~\cite{Jaekel2023}
+and by Van Hirtum et al.~\cite{VanHirtum2023}, do not isolate this band: a
+global count is partitioned by rank signature, and the archived partial sums of
+a global run cannot be filtered after the fact to the $\{4,5\}$-only antichains.
+The band therefore had to be computed on its own.
+
+The term is also a natural calibration point. Asymptotic theory, from
+Korshunov~\cite{Korshunov1981} to the container and cluster-expansion methods of
+Jenssen and Perkins~\cite{JenssenPerkins2020}, Balogh, Garcia and
+Li~\cite{BaloghGarciaLi2020}, and Park~\cite{Park2025}, places almost all
+antichains of $B_n$ on the middle two or three ranks. For $M_4$ the leading
+single-rank scale is $2^{127}=170{,}141{,}183{,}460{,}469{,}231{,}731{,}687{,}303{,}715{,}884{,}105{,}728$
+and the first-order defect coefficient is $126/2^{5}=3.9375$. The full band is
+$1{,}095.5068$ times the leading scale; the exact count turns that expansion
+into a finite-$n$ measurement.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+  \item The fourth term of A366518, together with the strict count and the
+        nonempty count (Theorem~\ref{thm:main}).
+  \item The orbit statistics of the band under $S_9\times\ZZ_2$: the number of
+        inequivalent bands and the number of inequivalent strict bands
+        (Section~\ref{sec:burnside}), a companion to the orbit count
+        $R(9)$ of Pawelski~\cite{Pawelski2023}.
+  \item A bit-exact GPU implementation of the trace: a guarded FP64 path, a
+        proved overflow-free \texttt{uint64\_t} fallback, and a seven-modulus
+        INT8 residue-number-system (RNS) path (Section~\ref{sec:exact}).
+  \item Evidence: congruences modulo $2520$ and $362{,}880$, a full Burnside
+        sum modulo $725{,}760$, an independent re-aggregation of the archive,
+        and independent recomputation of $1{,}630{,}658$ slices
+        (Section~\ref{sec:verify}).
+\end{enumerate}
+
+\paragraph{Status.} The result is computational. It rests on the trace
+reduction, the minimum-level partition, the five moment coefficients, and the
+solver, none of which is formalized. What is checked, and by what, is stated
+where each check appears; Section~\ref{sec:limits} lists what remains open.
+
+% ============================================================================
+\section{Definitions and the target}
+\label{sec:defs}
+% ============================================================================
+
+\begin{definition}
+\label{def:canonical}
+For an antichain $\mathcal{A}\subseteq B_n$ let
+$\operatorname{supp}(\mathcal{A})=\{|A|:A\in\mathcal{A}\}$. For
+$S\subseteq\{0,\dots,n\}$:
+\begin{enumerate}
+  \item $D(n;S)$ counts antichains with $\operatorname{supp}(\mathcal{A})=S$
+        exactly; thus $D(n;\emptyset)=1$ and $D(n;r)=2^{\binom{n}{r}}-1$.
+  \item $\Cfull(n;S)=\sum_{T\subseteq S}D(n;T)$ counts antichains supported on
+        $S$, including the empty family. For $S=\{r,r+1\}$ this is the number of
+        independent sets of $B_n(r,r+1)$.
+  \item $C(n;S)=\Cfull(n;S)-1$ counts the nonempty ones.
+  \item $\Dlit(n;S)=\sum_{T\supseteq S}D(n;T)$ counts antichains occupying at
+        least the ranks in $S$, additional ranks allowed.
+\end{enumerate}
+\end{definition}
+
+Inclusion--exclusion on the two single-rank families gives
+\begin{equation}
+\label{eq:occupancy}
+D(9;4,5)=\Cfull(9;4,5)-2^{127}+1 .
+\end{equation}
+The sequence A366518 is $a(r)=\Cfull(2r+1;r,r+1)$; the target of this paper is
+$a(4)$, with $D(9;4,5)$ as its strict companion.
+
+\begin{theorem}[computational]
+\label{thm:main}
+The band counts for $B_9$ are
+\begin{align}
+\Cfull(9;4,5) &= 186{,}390{,}830{,}632{,}381{,}935{,}006{,}864{,}239{,}000{,}595{,}725{,}903{,}984, \label{eq:cfull}\\
+C(9;4,5)      &= 186{,}390{,}830{,}632{,}381{,}935{,}006{,}864{,}239{,}000{,}595{,}725{,}903{,}983, \notag\\
+D(9;4,5)      &= 186{,}220{,}689{,}448{,}921{,}465{,}775{,}132{,}551{,}696{,}879{,}841{,}798{,}257. \notag
+\end{align}
+They satisfy $\Cfull\equiv704$, $C\equiv703$ and $D\equiv577\pmod{2520}$, and
+\begin{equation}
+\label{eq:burnside}
+\Sigma_{\mathrm{Burn}}:=\sum_{g\in\operatorname{Aut}(M_4)}\operatorname{Fix}(g)
+=186{,}390{,}830{,}921{,}666{,}480{,}449{,}775{,}092{,}112{,}747{,}706{,}892{,}800
+\end{equation}
+is divisible by $|\operatorname{Aut}(M_4)|=725{,}760$. The strict band satisfies
+$D(9;4,5)>3.4605\times10^{40}$ and contributes $65.024\%$ of $D(9)$; the full
+band contributes $65.084\%$.
+\end{theorem}
+
+The theorem states the output of a computation whose checks occupy
+Sections~\ref{sec:verify} and~\ref{sec:results}. It is not a formal proof; see
+Section~\ref{sec:limits}.
+
+% ============================================================================
+\section{How the term is computed}
+\label{sec:method}
+% ============================================================================
+
+\subsection{The shift-four decomposition and the fiber space $J_{5,2}$}
+
+Split $[9]=[4]\sqcup\{4,\dots,8\}$, so $B_9\cong B_4\times B_5$ and every set is
+a pair $(T,U)$ with $T\subseteq[4]$, $U\subseteq[5]$. An antichain supported on
+ranks $4,5$ is determined by its $16$ fibers $\mathcal{A}_T=\{U:(T,U)\in
+\mathcal{A}\}$; the fiber at $T$ may use local ranks $4-|T|$ and $5-|T|$. The
+only nontrivial fibers sit at the six $2$-element $T$. There the state is a
+two-rank antichain of $B_5(2,3)$: a pair $(\ell,h)$ of a $2$-set mask and a
+$3$-set mask with $\partial^+\ell\subseteq h$, where $\partial^+$ is the
+immediate upper shadow and we encode the selected $3$-sets so that the
+borderline condition becomes a mask inclusion. The number of states is
+\[
+N=\Cfull(5;2,3)=6{,}212,
+\]
+and we write $J_{5,2}$ for this state space.
+
+The remaining fibers are summed out. At $T=\emptyset$ the fiber is a set $x$ of
+local $4$-sets ($32$ choices) with weight $w_x=2^{1-|\partial^+x|}$; at
+$T=[4]$ it is a set $y$ of local $1$-sets with weight $w_y=2^{1-|\partial^-y|}$.
+A singleton fiber at $\{i\}$ uses local ranks $3,4$; the three middle fibers
+above it cap its selected $3$-sets by a mask
+$\alpha=h(u_a)\cap h(u_b)\cap h(u_c)$. Counted over all compatible choices of
+$3$-sets and $4$-sets, the number of extensions is
+\begin{equation}
+\label{eq:Ltab}
+L_x[\alpha]=\sum_{s\subseteq\alpha}2^{\,5-|x\cup\partial^+s|},
+\qquad
+U_y[\beta]=\sum_{s\subseteq\overline{\beta}}2^{\,5-|y\cup\partial^-s|},
+\end{equation}
+where $s$ runs over families of $3$-sets in $L$ and over families of $2$-sets
+in $U$, and $\beta=\ell(u_d)\cup\ell(u_e)\cup\ell(u_f)$ is the union imposed by
+the three middle fibers below a triple fiber. Each table is computed by a
+$10$-bit subset zeta transform; both have entries at most $1{,}450$, the number of two-rank antichains of
+$B_5(1,2)$ on ranks $1$ and $2$.
+
+\subsection{The trace identity}
+
+Label the six middle positions as opposite pairs
+$(01,23)$, $(02,13)$, $(03,12)$, and fix the first pair to be $(a,b)$. For fixed
+$x,y,a,b$ define symmetric $N\times N$ matrices on $J_{5,2}$ by
+\begin{align}
+M^{(1)}_{x,y,a,b}[u,v] &= L_x\bigl(h(a)\cap h(u)\cap h(v)\bigr)\,
+                          U_y\bigl(\ell(b)\cup\ell(u)\cup\ell(v)\bigr),
+\label{eq:M1}\\
+M^{(2)}_{x,y,a,b}[u,v] &= L_x\bigl(h(b)\cap h(u)\cap h(v)\bigr)\,
+                          U_y\bigl(\ell(a)\cup\ell(u)\cup\ell(v)\bigr).
+\label{eq:M2}
+\end{align}
+
+\begin{proposition}[shift-four band trace]
+\label{prop:trace}
+\begin{equation}
+\label{eq:trace}
+\Cfull(9;4,5)=\sum_{x=0}^{31}\sum_{y=0}^{31}w_xw_y
+\sum_{a,b\in J_{5,2}}\Tr\!\Bigl(\bigl(M^{(1)}_{x,y,a,b}M^{(2)}_{x,y,a,b}\bigr)^{2}\Bigr).
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Once $(x,y)$ and the first opposite pair $(a,b)$ are fixed, the remaining four
+middle fibers form a $4$-cycle: the singleton at $0$ and the triple $023$ use
+the same two free positions, and their combined extension count is the entry
+$M^{(1)}[u,v]$; the edges $(03,13)$, $(13,12)$ and $(12,02)$ contribute
+$M^{(2)},M^{(1)},M^{(2)}$ in the same way. Summing the product of the four edge
+factors over the four free states is the trace. The weights $w_x,w_y$ restore
+the choices at the extreme local ranks, and the sum over $a,b$ restores the
+first opposite pair.
+\end{proof}
+
+\subsection{Orbit levels, integer weights, and five moments}
+
+The group $G=S_5\times\ZZ_2$ acts on $J_{5,2}$ by permuting the five coordinates
+and by duality; on the boundary masks the duality swaps $x$ and $y$ and
+complements the underlying subsets of the five-point factor. The action has
+$82$ orbits. A level has index $\pos$ in the order by increasing
+$k=\pophi(a)=|h(a)|$ and decreasing orbit size, with $a$ the representative
+minimizing $|h(a)|$ and then maximizing $|\ell(a)|$. Orbit sizes range over
+$\{1,2,5,10,20,24,30,40,60,120,240\}$ with multiplicities
+$1^{1}2^{1}5^{1}10^{4}20^{9}24^{1}30^{8}40^{5}60^{18}120^{31}240^{3}$, summing
+to $6{,}212$.
+
+The $m_{12}$ partition assigns each six-tuple of middle states to the earliest
+level $B$ it meets. Fix the representative $a=\operatorname{rep}(B)$ with
+multiplicity $\mathrm{mult}_a=|B|$ and let the other five positions range over
+the tail $V$ of levels $\ge\pos$. A tuple with $m=1+\mathrm{add}_b+\mu$
+positions in $B$ ($\mathrm{add}_b=\mathbf{1}[b\in B]$, $\mu\in\{0,\dots,4\}$) is
+counted $m$ times across the six positions, and the $S_4$ symmetry of the
+positions makes the six choices equally weighted. The exact weight is therefore
+$6/m$, written as
+\begin{equation}
+\label{eq:m12}
+\frac{6}{m}=\frac{1}{10}\cdot\frac{60}{\mu+1+\mathrm{add}_b},
+\qquad
+\frac{60}{\mu+1+\mathrm{add}_b}\in\{60,30,20,15,12,10\}.
+\end{equation}
+Every level accumulates the integer
+\begin{equation}
+\label{eq:grand}
+\mathrm{grand60}(\pos)=\mathrm{mult}_a\sum_b\mathrm{mult}_b
+\sum_{(x,y)}w\sum_{\mu=0}^{4}\frac{60}{1+\mathrm{add}_b+\mu}\,c[\mu],
+\end{equation}
+where the $b$ sum runs over the $\mathrm{mult}_b$-weighted $b$-orbits of
+$\Stab(a)$ and the $(x,y)$ sum over the $w$-weighted orbits of
+$\Stab(a,b)$; division by $10$ gives the level value. Across all levels there are
+$92{,}164$ $b$-orbits and $86{,}060{,}528$ active $(x,y,a,b)$ slices.
+
+For the moments, group the states $u\in V$ by the row key
+$s(u)=(h(a)\cap h(u),\ell(b)\cup\ell(u))$; rows of $M^{(1)}$ agree within a
+class, and the reversed key $t(u)$ does the same for $M^{(2)}$. Let $c_s,c_t$ be
+the class counts and let $A_{ab},B_{ab}$ be the induced symmetric class
+matrices. Let $C_0,C_1$ be the $t$-by-$s$ tables counting states of $V\setminus
+B$ and of $B$. For a marking variable $z$ put $K(z)=C_0+zC_1$. Then
+\begin{equation}
+\label{eq:moments}
+\sum_{\mu=0}^{4}c[\mu]z^{\mu}
+=\Tr\!\Bigl(\bigl(A_{ab}\bigl(K(z)^{\top}B_{ab}K(z)\bigr)\bigr)^{2}\Bigr),
+\end{equation}
+and $c[\mu]$ counts the extensions with exactly $\mu$ hits of $B$. Writing
+$Z_0=C_0^{\top}B_{ab}C_0$, $Z_1=C_0^{\top}B_{ab}C_1$ and
+$Z_2=C_1^{\top}B_{ab}C_1$, the inner matrix is
+$Z_0+z(Z_1+Z_1^{\top})+z^{2}Z_2$. Only the $s$-classes meeting $B$ can have
+nonzero columns in $Z_1$ or $Z_2$, so the implementation applies $A_{ab}$ once
+to $[Z_0\mid Z_1\mid Z_2]$ in a compact column layout and reads the five
+coefficients from the resulting blocks. The coefficients are accumulated in
+$192$-bit integers.
+
+\subsection{Exact arithmetic on GPUs}
+\label{sec:exact}
+
+The trace is an integer matrix product, and both the FP64 and the INT8 paths
+must be exact. Two guards make them so.
+
+\paragraph{Binary64.} Let $L_{\mathrm{sub}}[i,i']$ and $U_{\mathrm{sub}}[j,j']$
+be the $L_x$ and $U_y$ factors of $A_{ab}$ on the distinct upper and lower
+masks, and let class $p$ have mask indices $(i(p),j(p))$. With
+$r[p]=\max_q\E[p,q]$ and $\E=[Z_0\mid Z_1\mid Z_2]$, form the integer bounds
+\[
+T_{\max}[i,j]=\sum_{p:\,j(p)=j}L_{\mathrm{sub}}[i,i(p)]\,r[p],
+\qquad
+O_{\max}[p]=\sum_{j}U_{\mathrm{sub}}[j(p),j]\,T_{\max}[i(p),j].
+\]
+\begin{proposition}[binary64 guard]
+If $r$, $T_{\max}$ and $O_{\max}$ are entrywise below $2^{52}$, then the direct
+product $A_{ab}\E$ and the factored two-stage product are computed with no
+rounding error in binary64.
+\end{proposition}
+\begin{proof}
+All factors are nonnegative integers below $2^{52}$. Every partial sum in any
+reduction order is bounded by the complete dot product, which is bounded by
+$O_{\max}<2^{52}$. Every integer in $[0,2^{52})$ has at most $52$ significant
+bits and is represented exactly in binary64's $53$-bit significand.
+\end{proof}
+The guard checks the three bounds with $128$-bit integer arithmetic at run time.
+The production run triggered no fallback; the archival re-run triggered
+$15{,}836$ fallback batches, all in the $k=0$ and $k=1$ strata ($14{,}196$ and
+$1{,}640$).
+
+\paragraph{Unsigned fallback.} The fallback kernels compute $\mathrm{Out}=A_{ab}\E$
+in \texttt{uint64\_t}. The following bound is evaluated once, on the host, over
+all $6{,}212^{2}$ pairs $(a,b)$.
+\begin{proposition}[fallback bound]
+Every entry of $\mathrm{Out}$ and of the step-$1$ intermediate is at most
+\[
+28{,}850{,}448{,}302{,}080{,}000=2.885\times10^{16}<2^{64}/639 .
+\]
+\end{proposition}
+\begin{proof}
+Unwinding $Z_0=C_0^{\top}B_{ab}C_0$ writes each output entry as a sum over
+states $u,v$ of the tail, with $v$ restricted to a column class, of products
+$A[p,s(u)]\,B[t(u),t(v)]$. Keeping the constraints from $(a,b)$, replacing
+each factor by its extremal extension-table value, and counting the column-class
+multiplicity exactly gives the per-pair upper bound whose maximum is the stated
+number. All terms are nonnegative integers, so every partial sum, and the
+step-$1$ intermediate with one factor omitted, is bounded by the same number.
+\end{proof}
+The sweep uses the archive's stored mask convention for $y$ (the set of
+\emph{false} $1$-sets); with the selected-set convention of \eqref{eq:Ltab} the
+extreme masks $0$ and $31$ interchange and the bound is unchanged. Since
+$2.885\times10^{16}<2^{64}/639$, neither the \texttt{uint64\_t} fallback nor the
+seven-modulus reconstruction range is threatened.
+
+\paragraph{INT8 Tensor Cores.} Integer Tensor Cores have a higher peak rate
+than FP64 on both test devices~\cite{NvidiaL4,NvidiaA100}. The solver uses a
+residue number system (RNS) in the spirit of Ozaki Scheme
+II~\cite{Ozaki2025,Uchino2025}; earlier integer-unit DGEMM emulation addresses
+general floating-point operands~\cite{Ootomo2024}. The seven pairwise coprime moduli are
+\[
+(m_0,\dots,m_6)=(256,255,253,251,247,239,233),\qquad
+M=\prod_s m_s=57{,}019{,}730{,}936{,}213{,}760 ,
+\]
+so $2^{52}<M$ and $7M<2^{64}$.
+\begin{proposition}[exact residue multiplication]
+For a guarded batch, multiplication of the seven residue planes followed by
+Chinese remainder reconstruction recovers every output entry exactly.
+\end{proposition}
+\begin{proof}
+In modulus $m_s$ subtract $m_s$ from a canonical residue when it is at least
+$128$; the result is a signed INT8 value. A dot product has at most $1{,}720$
+nonzero terms, so its sum of absolute products is at most
+$1720\cdot128^{2}=28{,}180{,}480$, within signed INT32 even for partial sums.
+Let $y_s$ be the canonical residue of the dot product, $M_s=M/m_s$ and
+$t_s=y_sM_s^{-1}\bmod m_s$. The reconstruction $\sum_s t_sM_s$ is below
+$7M<2^{64}$ and reduces modulo $M$ by subtractive steps of $4M,2M,M$. A guarded
+output is below $2^{52}<M$, so its residue class representative is its value.
+\end{proof}
+Profiling showed reconstruction and memory traffic to dominate after the first
+INT8 integration. Reconstructing paired tiles of $G_0$ while accumulating
+$c[0]$ and the checksum $\Tr(G_0)$ removes $98.6\%$ of output DRAM writes;
+emitting the symmetric $Z_0$ directly in transposed residue planes leaves only
+the two narrow blocks to pack and transpose.
+
+% ============================================================================
+\section{Verification}
+\label{sec:verify}
+% ============================================================================
+
+\subsection{The three earlier terms and the $n=8$ gate}
+
+Table~\ref{tab:small} collects the anchors. The three A366518 terms are
+reproduced by brute force ($r=1,2$) and by an exact CPU solver ($r=3$);
+independent frontier, shift-two and inclusion--exclusion implementations agree.
+Before any production level, the CUDA solver runs an $n=8$ pre-flight gate that
+requires bit-exact recovery of both the full and the strict band of $B_8(4,5)$.
+That gate exercises adjacent ranks of unequal size and the conversion
+$D=\Cfull-2^{70}-2^{56}+1$.
+
+\begin{table}[tbp]
+\centering
+\caption{Exact anchors. The $n=8$ gate runs before every production level.}
+\label{tab:small}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Exact value & Role \\
+\midrule
+$\Cfull(3;1,2)$ & $18$ & $a(1)$ \\
+$\Cfull(5;2,3)$ & $6{,}212$ & $a(2)$; fiber-state count $N$ \\
+$\Cfull(6;2,3)=\Cfull(6;3,4)$ & $3{,}702{,}013$ & dual bands \\
+$\Dlit(6;4,5)$ & $34{,}268$ & further ranks allowed \\
+$\Cfull(7;3,4)$ & $1{,}814{,}624{,}809{,}158$ & $a(3)$ \\
+$\Cfull(8;4,5)$ & $13{,}489{,}558{,}176{,}655{,}383{,}889{,}213$ & $n=8$ CUDA gate \\
+$D(8;4,5)$ & $12{,}308{,}894{,}498{,}343{,}934{,}657{,}854$ & strict $n=8$ gate \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Congruences}
+
+Orbit exclusion, in the spirit of the divisibility results of Pawelski and
+Szepietowski~\cite{PawelskiSzepietowski2023}, retains the contributions whose
+orbit sizes survive modulo a prime power. The component moduli $8,9,5,7$ give
+the residues $704$, $703$, $577$ modulo $2520$ for $\Cfull$, $C$ and $D$;
+modulo $1260$ the companion checks include
+$C(9;\{3,4,5\})\equiv923$, equal to the $\{4,5,6\}$ count by duality. Independent
+$p$-subgroup computations sharpen this: the fixed-point counts of Sylow
+subgroups give the same value modulo $81$, $128$, $5$ and $7$, with residues
+$56$, $112$, $4$ and $4$. The four moduli are coprime, so the value is pinned
+modulo $81\cdot128\cdot5\cdot7=362{,}880=9!$. Lean~4 checks the Chinese
+remainder arithmetic on the supplied residues.
+
+\subsection{Burnside over $S_9\times\ZZ_2$ and the orbit counts}
+\label{sec:burnside}
+
+The automorphism group of $M_4$ is $G=S_9\times\ZZ_2$ of order $725{,}760$. For
+$g\in G$, an invariant independent set is a union of $\langle g\rangle$-orbits,
+only independent orbits may be used, and two orbits may be combined only if no
+edge joins them; hence $\operatorname{Fix}(g)$ is an independent-set count on
+the quotient graph. Independent code computes all $59$ nonidentity fixed-point
+counts, using the same fixed-point principle as congruence computations for all
+monotone Boolean functions~\cite{Szepietowski2022}: frontier dynamic programming
+on the quotient for elements of order at least $3$, and, for the nine involution
+classes, three exact trace identities that specialize the shift-four trace: a
+twisted trace for $c\circ\pi$, an untwisted trace for $(01)(23)\times\pi_B$, and
+a transposition trace for $(01)$.
+With the identity count supplied by Theorem~\ref{thm:main}, the weighted sum
+\eqref{eq:burnside} is divisible by $725{,}760$, so the value is verified modulo
+$|G|$.
+
+Two checks give this section its weight. First, the hardest fixed-point count,
+at complementation alone,
+\[
+\operatorname{Fix}(c)=366{,}996{,}244{,}568{,}643{,}864{,}340,
+\]
+equals the number of independent sets of the Kneser graph $K(9,4)$ computed by
+Brouwer, Mills, Mills and Verbeek~\cite{Brouwer2013}: a complement-invariant
+band antichain is determined by a pairwise-intersecting family of $4$-sets.
+Second, before the transposition count was computed, the other $58$ counts and
+the claimed value forced $\operatorname{Fix}((01))\equiv9{,}952\pmod{20{,}160}$;
+the computed value
+\[
+\operatorname{Fix}((01))=8{,}035{,}108{,}142{,}748{,}785{,}701{,}139{,}138{,}081{,}632
+\]
+satisfies the prediction. Both checks are blind to the GPU pipeline.
+
+Dividing \eqref{eq:burnside} by $|G|$ counts inequivalent band antichains:
+\[
+R_{\mathrm{full}}(9;4,5)=256{,}821{,}581{,}406{,}617{,}174{,}341{,}070{,}177{,}624{,}487{,}030,
+\]
+of which
+\[
+R_{\mathrm{strict}}(9;4,5)=256{,}587{,}149{,}661{,}083{,}125{,}418{,}339{,}062{,}069{,}071{,}350
+\]
+carry both ranks. The difference, $234{,}431{,}745{,}534{,}048{,}922{,}731{,}115{,}555{,}415{,}680$,
+counts the empty and single-rank families. The smaller terms from the same code
+are $R(3;1,2)=5$, $R(5;2,3)=82$ and $R(7;3,4)=183{,}361{,}625$; the middle
+value is again $82$, the number of orbit levels of $J_{5,2}$.
+
+\subsection{Independent re-aggregation and slice recomputation}
+
+The archive stores, per level, weighted marginals, per-$b$-orbit subtotals, and
+per-slice moments. An independent reader written from the binary format
+re-adds all $86{,}060{,}528$ slices to $92{,}164$ $b$-orbits and $82$ levels,
+checks the weighted moment sums at each tier and the level identity
+$\mathrm{grand60}=10\cdot\mathrm{exact\ value}$, and obtains
+$\Cfull(9;4,5)$ from the $82$ manifest values (G8).
+
+An independent slice kernel, written from a separate derivation of the trace and
+sharing only the archive's state numbering, recomputes all six stored columns
+$c_0,\dots,c_4$ and $\Tr(G_0)$. It reproduces every slice of $17$ levels
+($63$--$65$ and $68$--$81$), $1{,}630{,}658$ slices in total, and $7{,}498$
+sampled slices covering all $82$ levels, including the heavy strata with $|V|$
+up to $6{,}212$ (G9). A negative control that reads the stored bottom mask
+without complementing it disagrees on all $776$ slices of level $80$, so the
+comparison detects errors. A second algorithm evaluates each level as the
+difference of two restricted counts, $S(\ge\pos)-S(\ge\pos+1)$, without the
+moment expansion or the $m_{12}$ weights, and reproduces levels $72$--$81$.
+
+An independent reconstruction of the symmetry layer checks the orbit sizes, the
+coverage of the $b$-orbits, and the $(x,y)$ representatives with their weights
+over all $86{,}060{,}528$ slices. This matters because re-aggregation takes
+those weights as given: a missing representative or a wrong weight would pass
+every tier check.
+
+\subsection{The Lean~4 audit}
+
+\texttt{BandDecomp.lean} is kernel-checked with Lean \texttt{v4.37.0-rc1}, with
+zero \texttt{sorry} and zero custom axioms. It proves the band occupancy
+partition, the nine-part and disjoint-pair formulas, individual bitwise
+zeta-factorization identities, abstract subgroup orbit-size congruences,
+singleton/cosingleton rigidity, the sum of the eleven supplied stratum counts,
+and the modulo-$2520$ gate. It does \emph{not} formalize the shift-four trace
+identity, the minimum-level partition, the five-moment expansion, or the FP64
+guard. Those remain in the computational trusted base, together with the solver
+and the reduction itself.
+
+% ============================================================================
+\section{Results}
+\label{sec:results}
+% ============================================================================
+
+\subsection{Where the term lives}
+
+Table~\ref{tab:strata} gives the exact contribution of the eleven $k$-strata.
+The mass peaks at $k=5$ ($31.07\%$), followed by $k=4$ ($24.00\%$) and $k=6$
+($22.73\%$); the three central strata hold $77.80\%$ of the term. Every level
+value is divisible by its orbit size, and by six times that size on $11$ of the
+$82$ levels. The split $B_4\times B_5$ exploits a subgroup of index
+$\binom{9}{4}=126$ in the full symmetry group; the remaining cross-cut is what
+the Burnside computation of Section~\ref{sec:burnside} resolves.
+
+\begin{table}[tbp]
+\centering
+\caption{Exact contributions by $k$. The three central strata carry $77.80\%$
+of the fourth term.}
+\label{tab:strata}
+\footnotesize
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$k$ & Levels & Slices & Contribution to $\Cfull(9;4,5)$ & Share \\
+\midrule
+0 & 1 & $68{,}876$ & $98{,}231{,}488{,}690{,}022{,}214{,}341{,}311{,}220{,}336{,}216{,}972{,}632$ & $0.05\%$ \\
+1 & 1 & $587{,}272$ & $1{,}219{,}018{,}383{,}287{,}329{,}116{,}969{,}557{,}231{,}561{,}093{,}566{,}760$ & $0.65\%$ \\
+2 & 2 & $2{,}495{,}408$ & $6{,}752{,}943{,}658{,}566{,}547{,}031{,}756{,}488{,}005{,}637{,}219{,}557{,}120$ & $3.62\%$ \\
+3 & 5 & $6{,}932{,}992$ & $21{,}889{,}861{,}868{,}308{,}111{,}854{,}549{,}012{,}519{,}240{,}947{,}756{,}220$ & $11.74\%$ \\
+4 & 8 & $13{,}792{,}248$ & $44{,}736{,}210{,}186{,}566{,}952{,}226{,}687{,}350{,}895{,}883{,}128{,}421{,}380$ & $24.00\%$ \\
+5 & 11 & $20{,}803{,}848$ & $57{,}918{,}747{,}812{,}430{,}511{,}836{,}940{,}158{,}174{,}662{,}040{,}440{,}976$ & $31.07\%$ \\
+6 & 18 & $23{,}572{,}426$ & $42{,}361{,}708{,}158{,}143{,}201{,}520{,}420{,}890{,}845{,}869{,}835{,}059{,}295$ & $22.73\%$ \\
+7 & 20 & $15{,}452{,}076$ & $11{,}098{,}081{,}183{,}719{,}637{,}536{,}436{,}676{,}921{,}642{,}794{,}056{,}990$ & $5.95\%$ \\
+8 & 12 & $2{,}325{,}996$ & $315{,}941{,}439{,}838{,}917{,}459{,}973{,}841{,}426{,}084{,}904{,}275{,}760$ & $0.17\%$ \\
+9 & 3 & $29{,}352$ & $86{,}452{,}825{,}105{,}395{,}449{,}632{,}648{,}784{,}897{,}338{,}010$ & $<0.01\%$ \\
+10 & 1 & $34$ & $5{,}598{,}813{,}339{,}319{,}110{,}892{,}648{,}458{,}841$ & $<0.01\%$ \\
+\midrule
+Total & 82 & $86{,}060{,}528$ & $\Cfull(9;4,5)$ & $100\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Compute economics}
+
+Table~\ref{tab:l4} follows the L4 implementation of the representative heavy
+level \texttt{level\_44} ($2{,}816$ tail states, $137{,}784$ slices, $202$
+$b$-orbits). Kernel fusion and the residue path bring the level from
+$47.84\,\mathrm{s}$ to $34.12\,\mathrm{s}$, a $1.40\times$ end-to-end gain over
+the first L4 integration, at $0.0224$ Google Colab compute units (CU) with all
+archival tiers against $0.0329$ CU for the faster A100 FP64 baseline.
+Table~\ref{tab:gemm} isolates the matrix product: on the largest shape the
+residue method is $15.37\times$ faster than FP64 on L4, and on A100 it reaches
+$12.75\,\mathrm{TMAC/s}$, $1.48\times$ the FP64 rate. On the smallest shape the
+residue method is slower on A100.
+
+\begin{table}[tbp]
+\centering
+\caption{L4 progression on \texttt{level\_44}. Archival tiers add
+$0.49\,\mathrm{s}$.}
+\label{tab:l4}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Configuration & Seconds & L4 speedup & CU \\
+\midrule
+A100 FP64 baseline & $14.53$ & --- & $0.0329$ \\
+L4 initial INT8 integration & $47.84$ & $1.00\times$ & $0.0310$ \\
+L4 coalesced packing, fewer syncs & $42.48$ & $1.13\times$ & $0.0275$ \\
+L4 fused reconstruction and trace & $37.55$ & $1.27\times$ & $0.0243$ \\
+L4 direct residue output for $Z_0$ & $34.12$ & $1.40\times$ & $0.0221$ \\
+L4 with all archival tiers & $34.61$ & --- & $0.0224$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\caption{Standalone mixed-precision GEMM, milliseconds. The residue method wins
+on the largest shape on both devices.}
+\label{tab:gemm}
+\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Dimensions & Batch & L4 FP64 & L4 INT8 & A100 FP64 & A100 INT8 \\
+\midrule
+$700\times700\times720$ & $16$ & $29.98$ & $3.96$ & $0.88$ & $1.04$ \\
+$1114\times1114\times1134$ & $16$ & $113.10$ & $10.61$ & $3.06$ & $2.48$ \\
+$1720\times1720\times1740$ & $8$ & $208.53$ & $13.57$ & $4.78$ & $3.23$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A second full run and its archive}
+
+The original computation used an Apple M1 Max, an NVIDIA L4 and an NVIDIA A100,
+at $38.25$ CU ($\approx9.43$ GPU-hours). A second, archive-producing run of all
+$82$ levels on a single L4 reproduces the total and every $k$-stratum in
+$9.52$ GPU-hours, with $5.42$\,GB of compressed slice data, $2{,}734{,}318$
+batches and $92{,}164$ $b$-orbits, every level sealed by SHA-256, an archive that extends the record of
+intermediate sums kept in earlier Dedekind computations~\cite{Zenodo2024}. At the $k=8$
+tail the two solvers break equal orbit-size ties differently; the per-level
+labels therefore differ while the stratum and the total do not. The independent
+level recomputation of Section~\ref{sec:verify} pins the ordering, so both
+solvers' per-level values are exact counts for their respective orderings.
+
+% ============================================================================
+\section{Limitations and open problems}
+\label{sec:limits}
+% ============================================================================
+
+\paragraph{What the result is not.} It is not a formally verified theorem. The
+trusted base contains the trace identity, the minimum-level partition, the
+moment expansion, the FP64 guard, and the solver. Of this list, Lean checks
+individual zeta and orbit-size lemmas and the modular bookkeeping, but not the
+reduction (G11).
+
+\paragraph{What is not independently checked.} The moment arithmetic of the
+unsampled slices in levels $0$--$62$, $66$ and $67$ is verified only by
+sampling, not recomputed. The sample is value-weighted and spans all $82$
+levels, but a defect localized in a rare pattern could survive it. The archive
+re-run shares the reduction and the CUDA solver family with the original
+computation; the Tier~1/2/3 checks establish internal consistency, not a
+re-derivation, and the $1{,}630{,}658$ slice recomputation is the strongest
+independent arithmetic evidence.
+
+\paragraph{The missing replication.} No independent algorithm has produced the
+full $42$-digit value (G10). The shift-two method of Van Hirtum et al. supplies
+a concrete route with different intermediates. Let $t_j(S)=\mathbf{1}[|S|\ge j]$
+on $B_m$, let $I=[t_{k+1},t_{k-1}]$, and for $g\in I$ put
+$A(g)=|[t_{k+2},t_k\wedge g]|$ and $B(g)=|[t_k\vee g,t_{k-2}]|$.
+\begin{proposition}[band $P$-coefficient identity]
+\label{prop:pcoeff}
+For $m\ge2$ and $2\le k\le m$,
+\begin{equation}
+\label{eq:pcoeff}
+\Cfull(m+2;k,k+1)
+=\sum_{f,f'\in I}A(f\wedge f')B(f\vee f')
+=\sum_{\alpha\le\beta\in I}A(\alpha)\,2^{\operatorname{comp}(\beta\setminus\alpha)}\,B(\beta),
+\end{equation}
+where $\operatorname{comp}(\beta\setminus\alpha)$ counts the connected components
+of the comparability graph of the up-set difference.
+\end{proposition}
+\begin{proof}
+A band antichain is a monotone $f$ with $t_{k+2}\le f\le t_k$, determined by
+ranks $k,k+1$. On $B_m\times B_2$ the two middle fibers lie in $I$; once they
+are $f,f'$, the outer fibers range over the independent intervals counted by
+$A(f\wedge f')$ and $B(f\vee f')$. Prescribing meet $\alpha$ and join $\beta$
+splits $\beta\setminus\alpha$ into components, each assigned wholly to $f$ or
+to $f'$, giving $2^{\operatorname{comp}}$ pairs.
+\end{proof}
+For $B_9$ take $m=7$, $k=4$: the interval has $|I|=\Cfull(7;3,4)\approx1.8\times
+10^{12}$ elements, or $183{,}361{,}625$ orbits under $S_7\times\ZZ_2$, and a
+computation over it would be independent of the $B_4\times B_5$ reduction. The
+identity was checked at $n=5,6,7$ against the frontier solver and the
+shift-four trace, returning $6{,}212$, $3{,}702{,}013$ and
+$1{,}814{,}624{,}809{,}158$.
+
+\paragraph{Structure worth having.} A bivariate profile $N(r,s)$ of band
+antichains by $|X|,|Y|$, and a $B_3\times B_6$ split (which preserves a subgroup
+of order $8{,}640$ and lowers the cross-cut index from $126$ to $84$), are the
+natural next measurements; neither changes the term.
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% ============================================================================
+
+OEIS A366518 has had three terms since 2023. This paper supplies the fourth. The
+value is
+\[
+a(4)=186{,}390{,}830{,}632{,}381{,}935{,}006{,}864{,}239{,}000{,}595{,}725{,}903{,}984,
+\]
+the exact band count of $B_9$. Its strict companion is
+\[
+D(9;4,5)=186{,}220{,}689{,}448{,}921{,}465{,}775{,}132{,}551{,}696{,}879{,}841{,}798{,}257 .
+\]
+The term is verified modulo $725{,}760$ by an independent Burnside sum and
+recomputed slice by slice on $1{,}630{,}658$ archived slices. The fourth term is no longer missing. What remains is the familiar obligation
+of a computational result of this size: an independent algorithm, for which the
+shift-two identity of Section~\ref{sec:limits} gives the route.
+
+\paragraph{Data availability.}
+The solver, the verification programs and the archived data accompany this paper
+in the public repository. The complete archive, 82 per-level bundles totalling
+$5.41\,$GB, is hosted at
+\url{https://drive.google.com/drive/folders/1gUiRfdP4japm2iHHCblKqoSbrdZCzEJh}.
+
+% ============================================================================
+\begingroup
+\small
+\raggedright
+\begin{thebibliography}{99}
+
+\bibitem{BaloghGarciaLi2020}
+J.~Balogh, R.~Garcia, and L.~Li,
+\emph{Independent sets in the middle two layers of Boolean lattice},
+arXiv:2004.03060 (2020).
+
+\bibitem{Brouwer2013}
+A.~E.~Brouwer, C.~F.~Mills, W.~H.~Mills, and A.~Verbeek,
+\emph{Counting families of mutually intersecting sets},
+Electronic Journal of Combinatorics \textbf{20}(2) (2013), P8.
+
+\bibitem{Jaekel2023}
+C.~J\"akel,
+\emph{A computation of the ninth Dedekind number},
+arXiv:2304.00895 (2023).
+
+\bibitem{JenssenPerkins2020}
+M.~Jenssen and W.~Perkins,
+\emph{Independent sets in the hypercube revisited},
+arXiv:1907.00862 (2020).
+
+\bibitem{Korshunov1981}
+A.~D.~Korshunov,
+\emph{On the number of monotone Boolean functions},
+Problemy Kibernetiki \textbf{38} (1981), 5--108.
+
+\bibitem{NvidiaA100}
+NVIDIA Corporation,
+\emph{NVIDIA A100 Tensor Core GPU datasheet},
+\url{https://www.nvidia.com/en-us/data-center/a100/}.
+
+\bibitem{NvidiaL4}
+NVIDIA Corporation,
+\emph{NVIDIA L4 Tensor Core GPU},
+\url{https://www.nvidia.com/en-us/data-center/l4/}.
+
+\bibitem{OEIS366518}
+OEIS Foundation Inc.,
+\emph{A366518: Number of independent vertex sets in the $n$-middle layer graph},
+The On-Line Encyclopedia of Integer Sequences,
+\url{https://oeis.org/A366518}.
+
+\bibitem{Ootomo2024}
+H.~Ootomo, K.~Ozaki, and R.~Yokota,
+\emph{DGEMM on integer matrix multiplication unit},
+arXiv:2306.11975 (2024).
+
+\bibitem{Ozaki2025}
+K.~Ozaki, Y.~Uchino, and T.~Imamura,
+\emph{Ozaki Scheme II: a GEMM-oriented emulation of floating-point matrix multiplication using an RNS},
+arXiv:2504.08009 (2025).
+
+\bibitem{Park2025}
+J.~Park,
+\emph{Note on the number of balanced independent sets in the Hamming cube},
+arXiv:2512.02995 (2025).
+
+\bibitem{Pawelski2023}
+B.~Pawelski,
+\emph{On the number of inequivalent monotone Boolean functions of 9 variables},
+arXiv:2305.06346 (2023).
+
+\bibitem{PawelskiSzepietowski2023}
+B.~Pawelski and A.~Szepietowski,
+\emph{Divisibility properties of Dedekind numbers},
+arXiv:2302.04615 (2023).
+
+\bibitem{Szepietowski2022}
+A.~Szepietowski,
+\emph{Fixes of permutations acting on monotone Boolean functions},
+arXiv:2205.03868 (2022).
+
+\bibitem{Uchino2025}
+Y.~Uchino, K.~Ozaki, and T.~Imamura,
+\emph{High-performance GEMM emulation via CRT-RNS},
+arXiv:2508.03984 (2025).
+
+\bibitem{VanHirtum2023}
+L.~Van Hirtum, P.~De Causmaecker, J.~Goemaere, T.~Kenter, H.~Riebler, M.~Lass, and C.~Plessl,
+\emph{A computation of $D(9)$ using FPGA supercomputing},
+arXiv:2304.03039 (2023).
+
+\bibitem{Zenodo2024}
+L.~Van Hirtum et al.,
+\emph{Artifacts for ``A computation of $D(9)$ using FPGA supercomputing''},
+Zenodo record 10579803 (2024).
+
+\end{thebibliography}
+\endgroup
+
+\end{document}

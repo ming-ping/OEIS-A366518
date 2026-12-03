@@ -1,0 +1,8 @@
+pos=15
+k=4
+orb_sz=20
+xy_orbits=499592
+value=1487229688991612840816968431475199064020
+seconds=124.899
+fp64_batches=17274
+u64_fallbacks=0

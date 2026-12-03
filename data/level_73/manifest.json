@@ -1,0 +1,37 @@
+{
+  "pos": 73,
+  "k": 8,
+  "orb_sz": 60,
+  "n_borbits": 99,
+  "xy_orbits": 76080,
+  "exact_val": "3126479370871173164166119143868028360",
+  "tr1_tot": "1859704831453366880760",
+  "raw_slices_bytes": 12172832,
+  "verify_seconds": 0.255,
+  "gpu_seconds": 3.063,
+  "completed_at": "2026-11-30T22:57:04+0000",
+  "slice_codec": "zstd",
+  "compressed_slices_bytes": 4193691,
+  "files": {
+    "checkpoint": {
+      "relpath": "checkpoints/level_73.txt",
+      "bytes": 131,
+      "sha256": "974b151250f544ef36afd13861edf322c397b1bd68f1663fb5d0ba3ceaf52415"
+    },
+    "tier1_marginals": {
+      "relpath": "tier1_marginals/marginals_level_73.bin",
+      "bytes": 448,
+      "sha256": "fbec5fe13105a3e839384de2fc0e9a157dcdd646e08cf30eaf9074c14b688de1"
+    },
+    "tier2_borbits": {
+      "relpath": "tier2_borbits/borbits_level_73.bin",
+      "bytes": 25376,
+      "sha256": "cf293cbf23bd9f0c20ca1fbdf040e03be7ab8013f99f3ffe2e149919847032a0"
+    },
+    "tier3_slices": {
+      "relpath": "tier3_slices/slices_level_73.d9s.zst",
+      "bytes": 4193691,
+      "sha256": "97d67f7d2749c493ddb0cdd0d571b9da1e12e42af315e67b4bf990f53e000a26"
+    }
+  }
+}

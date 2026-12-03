@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this data or code, please cite the paper below."
+title: "The Fourth Term of OEIS A366518: Exact enumeration of the middle band of B9"
+type: software
+authors:
+  - family-names: Ping
+    given-names: Ming
+date-released: "2026-12-02"
+version: "1.0"
+license: MIT
+keywords:
+  - Dedekind numbers
+  - antichains
+  - OEIS A366518
+  - exact computation
+  - GPU
+identifiers:
+  - type: url
+    value: "https://drive.google.com/drive/folders/1gUiRfdP4japm2iHHCblKqoSbrdZCzEJh"
+    description: "Complete Tier 3 archive (82 per-level bundles, 5.41 GB)"
+# TODO: add repository-code once the GitHub repository is public.
